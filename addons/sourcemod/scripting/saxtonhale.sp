@@ -1777,6 +1777,9 @@ public Action Building_OnTakeDamage(int building, int &attacker, int &inflictor,
 	if (!g_bEnabled) return Plugin_Continue;
 	if (g_iTotalRoundPlayed <= 0) return Plugin_Continue;
 	
+	if (WeaponSentry_IsImmune(building))
+		return Plugin_Handled;
+
 	SaxtonHaleBase bossAttacker = SaxtonHaleBase(attacker);
 	
 	if (0 < attacker <= MaxClients && bossAttacker.bValid)
@@ -1853,6 +1856,9 @@ public Action OnPlayerRunCmd(int iClient,int &buttons,int &impulse, float vel[3]
 
 	g_iPlayerLastButtons[iClient] = buttons;
 	Client_OnButton(iClient, buttons);
+
+	if (SaxtonHale_IsValidAttack(iClient))
+		WeaponKeys_OnPlayerRunCmd(iClient, buttons);
 
 	if (g_iPlayerLastButtons[iClient] != buttons)
 		return Plugin_Changed;

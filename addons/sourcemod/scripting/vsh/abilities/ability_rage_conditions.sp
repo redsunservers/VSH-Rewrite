@@ -23,6 +23,8 @@ public void RageAddCond_OnRage(SaxtonHaleBase boss)
 	if (boss.bSuperRage)
 		flDuration *= boss.GetPropFloat("RageAddCond", "RageCondSuperRageMultiplier");
 	
+	BaseBoss_SetRageEffectTime(boss, flDuration);
+
 	for (int i = 0; i < iLength; i++)
 		TF2_AddCondition(boss.iClient, g_aConditions[boss.iClient].Get(i), flDuration);
 }

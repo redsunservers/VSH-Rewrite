@@ -1,10 +1,12 @@
 #define ATTRIB_CHARGE_DURATION_SEC		202
 #define ATTRIB_FULL_TURN_CONTROL		639
+#define WEAPONCHARGE_RAGE_END_GRACE	0.5
 
 static float g_flChargePreviousSound[MAXPLAYERS];
 static bool g_bChargeIsCharging[MAXPLAYERS];
 static bool g_bChargeRage[MAXPLAYERS];
 static bool g_bChargeJump[MAXPLAYERS];
+static bool g_bChargeRageHit[MAXPLAYERS][MAXPLAYERS];
 
 public void WeaponCharge_Create(SaxtonHaleBase boss)
 {
@@ -23,6 +25,9 @@ public void WeaponCharge_OnThink(SaxtonHaleBase boss)
 {
 	int iClient = boss.iClient;
 	float flDuration = boss.GetPropFloat("WeaponCharge", "RageDuration") * (boss.bSuperRage ? 2 : 1);
+	
+	if (g_bChargeRage[iClient] && boss.flRageLastTime > GetGameTime() - flDuration)
+		WeaponCharge_BlockMelee(iClient, boss.flRageLastTime + flDuration);
 	
 	//Check if currently rage charging, and not attempting to jump
 	if (g_bChargeRage[iClient] && boss.flRageLastTime > GetGameTime() - flDuration && !(g_bChargeJump[iClient] && GetEntityFlags(iClient) & FL_ONGROUND))
@@ -71,6 +76,16 @@ public void WeaponCharge_OnThink(SaxtonHaleBase boss)
 	}
 }
 
+static void WeaponCharge_BlockMelee(int iClient, float flRageEnd)
+{
+	int iMelee = TF2_GetItemInSlot(iClient, WeaponSlot_Melee);
+	if (iMelee <= MaxClients || !IsValidEdict(iMelee))
+		return;
+	
+	if (GetEntPropFloat(iMelee, Prop_Send, "m_flNextPrimaryAttack") < flRageEnd)
+		SetEntPropFloat(iMelee, Prop_Send, "m_flNextPrimaryAttack", flRageEnd);
+}
+
 public void WeaponCharge_GetHudInfo(SaxtonHaleBase boss, char[] sMessage, int iLength, int iColor[4])
 {
 	StrCat(sMessage, iLength, "\nUse your reload key to charge!");
@@ -79,6 +94,10 @@ public void WeaponCharge_GetHudInfo(SaxtonHaleBase boss, char[] sMessage, int iL
 public void WeaponCharge_OnRage(SaxtonHaleBase boss)
 {
 	float flDuration = boss.GetPropFloat("WeaponCharge", "RageDuration") * (boss.bSuperRage ? 2 : 1);
+	BaseBoss_SetRageEffectTime(boss, flDuration);
+
+	for (int iVictim = 1; iVictim <= MaxClients; iVictim++)
+		g_bChargeRageHit[boss.iClient][iVictim] = false;
 	
 	//Give Chargin Targe extra duration and full turn control
 	int iWeapon = TF2_GetItemInSlot(boss.iClient, WeaponSlot_Secondary);
@@ -100,6 +119,9 @@ public void WeaponCharge_OnButton(SaxtonHaleBase boss, int &buttons)
 		buttons |= IN_ATTACK2;
 	else
 		buttons &= ~IN_ATTACK2;
+	
+	if (g_bChargeRage[boss.iClient])
+		buttons &= ~IN_ATTACK;
 	
 	//If attempted to jump while charge rage, remove charge cond to allow jump
 	if (buttons & IN_JUMP && g_bChargeRage[boss.iClient] && GetEntityFlags(boss.iClient) & FL_ONGROUND)
@@ -157,6 +179,14 @@ public void WeaponCharge_OnConditionRemoved(SaxtonHaleBase boss, TFCond nCond)
 			
 			if (0 < iEntity <= MaxClients)
 			{
+				if (WeaponCharge_IsRageCharge(boss))
+				{
+					if (g_bChargeRageHit[boss.iClient][iEntity])
+						return;
+
+					g_bChargeRageHit[boss.iClient][iEntity] = true;
+				}
+
 				GetAngleVectors(vecAngles, vecForward, NULL_VECTOR, NULL_VECTOR);
 				ScaleVector(vecForward, 1000.0);
 				
@@ -174,6 +204,15 @@ public void WeaponCharge_OnConditionRemoved(SaxtonHaleBase boss, TFCond nCond)
 			}
 		}
 	}
+}
+
+static bool WeaponCharge_IsRageCharge(SaxtonHaleBase boss)
+{
+	if (g_bChargeRage[boss.iClient])
+		return true;
+
+	float flDuration = boss.GetPropFloat("WeaponCharge", "RageDuration") * (boss.bSuperRage ? 2 : 1);
+	return (boss.flRageLastTime > 0.0 && GetGameTime() - boss.flRageLastTime <= flDuration + WEAPONCHARGE_RAGE_END_GRACE);
 }
 
 public Action WeaponCharge_OnAttackDamage(SaxtonHaleBase boss, int victim, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3], int damagecustom)

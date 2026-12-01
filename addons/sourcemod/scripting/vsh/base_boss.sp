@@ -1,7 +1,7 @@
 #define EFFECT_CLASSNAME		"info_particle_system"	// Any cheap ent that allows SetTransmit
 
 #define BOSS_RAGE_COOLDOWN_DEFAULT	20.0
-#define BOSS_RAGE_COOLDOWN_MIN_DEFAULT	10.0
+#define BOSS_RAGE_COOLDOWN_MIN_DEFAULT	7.5
 #define BOSS_RAGE_COOLDOWN_PLAYERS_LOW	10
 #define BOSS_RAGE_COOLDOWN_PLAYERS_HIGH	40
 #define BOSS_ISOLATION_LINK_RADIUS	300.0
@@ -13,7 +13,7 @@
 #define BOSS_ISOLATION_MARK_DURATION	0.5
 #define BOSS_STUN_SELF_WINDOW	0.2
 
-#define BOSS_RAGE_MAX_PERCENTAGE	5.0
+#define BOSS_RAGE_MAX_PERCENTAGE	3.0
 #define BOSS_RAGE_DOUBLE_PRESS_TIME	0.3
 #define BOSS_ISOLATION_ROUND_GRACE	20.0
 #define BOSS_HEALTH_SCALE	1.15
@@ -42,6 +42,7 @@ static int g_iClientIsolationGlow[MAXPLAYERS];
 static float g_flClientBossFallSpeed[MAXPLAYERS];
 
 static float g_flClientBossRageCooldownCleared[MAXPLAYERS];
+static float g_flClientBossRageEffectEnd[MAXPLAYERS];
 static float g_flClientBossSelfStunTime[MAXPLAYERS];
 
 static float g_vecClientBossPushVelocity[MAXPLAYERS][3];
@@ -70,6 +71,7 @@ public void SaxtonHaleBoss_Create(SaxtonHaleBase boss)
 	BaseBoss_ClearIsolationHighlight(boss.iClient);
 	g_flClientBossFallSpeed[boss.iClient] = 0.0;
 	g_flClientBossRageCooldownCleared[boss.iClient] = -1.0;
+	g_flClientBossRageEffectEnd[boss.iClient] = 0.0;
 	g_flClientBossSelfStunTime[boss.iClient] = 0.0;
 	g_flClientBossRagePressTime[boss.iClient] = 0.0;
 	g_bClientBossRageSuper[boss.iClient] = false;
@@ -347,6 +349,7 @@ public Action SaxtonHaleBoss_OnBuild(SaxtonHaleBase boss, TFObjectType nType, TF
 public void SaxtonHaleBoss_OnRage(SaxtonHaleBase boss)
 {
 	boss.flRageLastTime = GetGameTime();
+	g_flClientBossRageEffectEnd[boss.iClient] = 0.0;
 	boss.bSuperRage = false;
 	
 	if (g_bClientBossRageSuper[boss.iClient] && boss.iRageDamage >= boss.iMaxRageDamage * 2)
@@ -627,6 +630,13 @@ static bool BaseBoss_IsLevel1Sentry(int iEntity)
 	return (GetEntProp(iEntity, Prop_Send, "m_iUpgradeLevel") == 1 && !GetEntProp(iEntity, Prop_Send, "m_bMiniBuilding"));
 }
 
+void BaseBoss_SetRageEffectTime(SaxtonHaleBase boss, float flDuration)
+{
+	float flEnd = GetGameTime() + flDuration;
+	if (flEnd > g_flClientBossRageEffectEnd[boss.iClient])
+		g_flClientBossRageEffectEnd[boss.iClient] = flEnd;
+}
+
 float BaseBoss_GetRageCooldownLeft(SaxtonHaleBase boss)
 {
 	if (boss.flRageLastTime <= 0.0)
@@ -635,7 +645,15 @@ float BaseBoss_GetRageCooldownLeft(SaxtonHaleBase boss)
 	if (g_flClientBossRageCooldownCleared[boss.iClient] == boss.flRageLastTime)
 		return 0.0;
 	
-	float flLeft = boss.flRageLastTime + BaseBoss_GetRageCooldown(boss) - GetGameTime();
+	float flCooldown = BaseBoss_GetRageCooldown(boss);
+	float flStart = boss.flRageLastTime;
+	if (g_flClientBossRageEffectEnd[boss.iClient] > flStart)
+		flStart = g_flClientBossRageEffectEnd[boss.iClient];
+
+	float flLeft = flStart + flCooldown - GetGameTime();
+	if (flLeft > flCooldown)
+		flLeft = flCooldown;
+
 	return (flLeft > 0.0) ? flLeft : 0.0;
 }
 

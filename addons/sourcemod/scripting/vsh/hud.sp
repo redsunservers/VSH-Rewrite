@@ -97,6 +97,12 @@ void Hud_Think(int iClient)
 		int iUberPercent = Hud_GetHeldWeaponUberPercent(iClient);
 		if (iUberPercent >= 0)
 			Format(sMessage, sizeof(sMessage), "%s\nCurrent Ubercharge: %i%%%%", sMessage, iUberPercent);
+
+		int iChargePercent = WeaponKeys_GetChargeShotPercent(iClient);
+		if (iChargePercent >= 100)
+			Format(sMessage, sizeof(sMessage), "%s\nCrossbow charge: READY", sMessage);
+		else if (iChargePercent >= 0)
+			Format(sMessage, sizeof(sMessage), "%s\nCrossbow charge: %i%%%%", sMessage, iChargePercent);
 	}
 	else if (!IsPlayerAlive(iClient))
 	{

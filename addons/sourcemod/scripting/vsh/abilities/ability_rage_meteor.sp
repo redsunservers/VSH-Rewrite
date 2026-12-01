@@ -58,8 +58,8 @@ public void RageMeteor_Create(SaxtonHaleBase boss)
 	boss.SetPropFloat("RageMeteor", "TargetRadiusSuper", 800.0);
 	boss.SetPropFloat("RageMeteor", "TargetRadiusFar", 1000.0);
 	boss.SetPropFloat("RageMeteor", "TargetRadiusFarSuper", 1200.0);
-	boss.SetPropFloat("RageMeteor", "CircleRadius", 75.0);
-	boss.SetPropFloat("RageMeteor", "CircleRadiusSuper", 100.0);
+	boss.SetPropFloat("RageMeteor", "CircleRadius", 100.0);
+	boss.SetPropFloat("RageMeteor", "CircleRadiusSuper", 125.0);
 	boss.SetPropFloat("RageMeteor", "Fuse", 2.0);
 	boss.SetPropFloat("RageMeteor", "FuseSuper", 1.5);
 	boss.SetPropInt("RageMeteor", "Waves", 3);
@@ -94,6 +94,8 @@ public void RageMeteor_OnRage(SaxtonHaleBase boss)
 		g_iRageMeteorWavesLeft[iClient] = boss.GetPropInt("RageMeteor", "WavesSuper");
 	else
 		g_iRageMeteorWavesLeft[iClient] = boss.GetPropInt("RageMeteor", "Waves");
+
+	BaseBoss_SetRageEffectTime(boss, float(g_iRageMeteorWavesLeft[iClient]) * RageMeteor_GetRageProp(boss, boss.bSuperRage, "Fuse", "FuseSuper"));
 
 	if (g_iRageMeteorWavesLeft[iClient] > 0)
 		RageMeteor_StartWave(boss);

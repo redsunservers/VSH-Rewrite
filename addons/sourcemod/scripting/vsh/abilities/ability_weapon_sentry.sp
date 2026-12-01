@@ -1,8 +1,16 @@
 #define MAX_AMMO_LEVEL_1	75
 #define MAX_AMMO_LEVEL_2	100
+#define SENTRY_SHIELD_LEVEL	2
+#define SENTRY_MAX_EDICTS	2049
+
+static float g_flSentryImmuneEnd[SENTRY_MAX_EDICTS];
+static int g_iSentryImmuneRef[SENTRY_MAX_EDICTS];
+static bool g_bSentryShieldFailed;
 
 public void WeaponSentry_Create(SaxtonHaleBase boss)
 {
+	boss.SetPropFloat("WeaponSentry", "SpawnImmunity", 3.0);
+	boss.SetPropFloat("WeaponSentry", "SpawnImmunitySuper", 6.0);
 }
 
 public void WeaponSentry_OnSpawn(SaxtonHaleBase boss)
@@ -46,7 +54,49 @@ public Action WeaponSentry_OnBuildObject(SaxtonHaleBase boss, Event event)
 	if (boss.bSuperRage)	//lvl 2 sentry
 		SetEntProp(iSentry, Prop_Send, "m_iHighestUpgradeLevel", 2);
 	
+	float flImmunity = boss.GetPropFloat("WeaponSentry", "SpawnImmunity");
+	if (boss.bSuperRage)
+		flImmunity = boss.GetPropFloat("WeaponSentry", "SpawnImmunitySuper");
+
+	if (flImmunity > 0.0 && iSentry > MaxClients && iSentry < SENTRY_MAX_EDICTS)
+	{
+		g_iSentryImmuneRef[iSentry] = EntIndexToEntRef(iSentry);
+		g_flSentryImmuneEnd[iSentry] = GetGameTime() + flImmunity;
+		WeaponSentry_SetShield(iSentry, flImmunity);
+	}
+
 	return Plugin_Continue;
+}
+
+bool WeaponSentry_IsImmune(int iEntity)
+{
+	if (iEntity <= MaxClients || iEntity >= SENTRY_MAX_EDICTS || g_flSentryImmuneEnd[iEntity] <= 0.0)
+		return false;
+
+	if (EntRefToEntIndex(g_iSentryImmuneRef[iEntity]) != iEntity || GetGameTime() >= g_flSentryImmuneEnd[iEntity])
+	{
+		g_flSentryImmuneEnd[iEntity] = 0.0;
+		return false;
+	}
+
+	return true;
+}
+
+static void WeaponSentry_SetShield(int iSentry, float flDuration)
+{
+	if (g_bSentryShieldFailed)
+		return;
+
+	int iOffset = FindSendPropInfo("CObjectSentrygun", "m_nShieldLevel");
+	if (iOffset <= 0 || GetEntDataFloat(iSentry, iOffset + 4) != 0.0)
+	{
+		g_bSentryShieldFailed = true;
+		LogMessage("Could not locate CObjectSentrygun::m_flShieldFadeTime (m_nShieldLevel + 4): boss sentries are protected after spawning without showing a shield");
+		return;
+	}
+
+	SetEntDataFloat(iSentry, iOffset + 4, GetGameTime() + flDuration);
+	SetEntProp(iSentry, Prop_Send, "m_nShieldLevel", SENTRY_SHIELD_LEVEL);
 }
 
 public Action WeaponSentry_OnObjectSapped(SaxtonHaleBase boss, Event event)

@@ -227,6 +227,7 @@ public void DemoRobot_OnRage(SaxtonHaleBase boss)
 	}
 	
 	g_flGrenadeLauncherRemoveTime[iClient] = GetGameTime()+8.0;
+	BaseBoss_SetRageEffectTime(boss, 8.0);
 }
 
 public void DemoRobot_OnThink(SaxtonHaleBase boss)

@@ -34,6 +34,7 @@
 #define PAINIS_CORPSE_SPY_RADIUS_STACK	25.0
 #define PAINIS_CORPSE_SAPPER_DPS	25.0
 #define PAINIS_CORPSE_MEDIC_HEAL	1000
+#define PAINIS_CORPSE_FIRST_STACK	1.0
 #define PAINIS_MAX_EDICTS	2048
 #define PAINIS_RING_PARTICLE	"heavy_ring_of_fire"
 #define PAINIS_EXPLOSION_PARTICLE	"ExplosionCore_MidAir"
@@ -64,6 +65,9 @@ static float g_flPainisBurnDamage[MAXPLAYERS];
 static int g_iPainisSapBoss[PAINIS_MAX_EDICTS];
 static int g_iPainisSapRef[PAINIS_MAX_EDICTS];
 static int g_iPainisSapProp[PAINIS_MAX_EDICTS];
+
+static int g_iPainisScalePlayers[] = { 5, 10, 15, 20, 30 };
+static float g_flPainisScaleValue[] = { 5.0, 4.0, 3.0, 2.0, 1.5 };
 
 static char g_strPainisBuildingClasses[][] = {
 	"obj_sentrygun",
@@ -206,7 +210,7 @@ public Action PainisCupcake_OnTakeDamage(SaxtonHaleBase boss, int &attacker, int
 
 	float flResistance = 1.0 - PAINIS_RAGE_DAMAGE_TAKEN;
 	if (g_bPainisCorpseActive[boss.iClient])
-		flResistance += PAINIS_CORPSE_HEAVY_RESIST * float(Painis_GetStacks(boss.iClient, TFClass_Heavy));
+		flResistance += PAINIS_CORPSE_HEAVY_RESIST * Painis_GetEffectStacks(boss.iClient, TFClass_Heavy);
 
 	if (flResistance > PAINIS_CORPSE_RESIST_CAP)
 		flResistance = PAINIS_CORPSE_RESIST_CAP;
@@ -247,7 +251,7 @@ public Action PainisCupcake_OnAttackBuilding(SaxtonHaleBase boss, int building, 
 	int iEngineer = Painis_GetStacks(boss.iClient, TFClass_Engineer);
 	if (iEngineer > 0)
 	{
-		damage *= 1.0 + PAINIS_CORPSE_ENGINEER_BUILDING * float(iEngineer);
+		damage *= 1.0 + PAINIS_CORPSE_ENGINEER_BUILDING * Painis_GetEffectStacks(boss.iClient, TFClass_Engineer);
 		action = Plugin_Changed;
 	}
 
@@ -375,7 +379,7 @@ static void Painis_UpdateCorpseEffects(SaxtonHaleBase boss)
 {
 	int iClient = boss.iClient;
 
-	float flSpeed = PAINIS_CORPSE_SCOUT_SPEED * float(Painis_GetStacks(iClient, TFClass_Scout));
+	float flSpeed = PAINIS_CORPSE_SCOUT_SPEED * Painis_GetEffectStacks(iClient, TFClass_Scout);
 	if (flSpeed != g_flPainisSpeedApplied[iClient])
 	{
 		boss.flSpeed = boss.flSpeed - g_flPainisSpeedApplied[iClient] + flSpeed;
@@ -389,7 +393,7 @@ static void Painis_UpdateCorpseEffects(SaxtonHaleBase boss)
 		g_flPainisRangeApplied[iClient] = 1.0;
 	}
 
-	float flRange = (PAINIS_MELEE_BASE_RANGE + PAINIS_CORPSE_SNIPER_RANGE * float(Painis_GetStacks(iClient, TFClass_Sniper))) / PAINIS_MELEE_BASE_RANGE;
+	float flRange = (PAINIS_MELEE_BASE_RANGE + PAINIS_CORPSE_SNIPER_RANGE * Painis_GetEffectStacks(iClient, TFClass_Sniper)) / PAINIS_MELEE_BASE_RANGE;
 	if (iMelee > MaxClients && flRange != g_flPainisRangeApplied[iClient])
 	{
 		float flCurrent = 1.0;
@@ -505,8 +509,8 @@ static void Painis_DemoThink(SaxtonHaleBase boss)
 		}
 	}
 
-	int iStacks = Painis_GetDemoStacks(boss);
-	if (iStacks <= 0 || !IsPlayerAlive(iClient) || !BodyEat_IsRageWindow(boss))
+	float flStacks = Painis_GetDemoStacks(boss);
+	if (flStacks <= 0.0 || !IsPlayerAlive(iClient) || !BodyEat_IsRageWindow(boss))
 	{
 		g_flPainisDemoNextCircle[iClient] = 0.0;
 		return;
@@ -528,7 +532,7 @@ static void Painis_DemoThink(SaxtonHaleBase boss)
 	if (iSlot == -1)
 		return;
 
-	float flExtra = float(iStacks - 1);
+	float flExtra = flStacks - 1.0;
 	float flRadius = PAINIS_CORPSE_DEMO_RADIUS + PAINIS_CORPSE_DEMO_RADIUS_STACK * flExtra;
 	float flFuse = PAINIS_CORPSE_DEMO_FUSE - PAINIS_CORPSE_DEMO_FUSE_STACK * flExtra;
 	g_flPainisDemoNextCircle[iClient] = flNow + PAINIS_CORPSE_DEMO_INTERVAL - PAINIS_CORPSE_DEMO_INTERVAL_STACK * flExtra;
@@ -590,7 +594,7 @@ static void Painis_SapperTick(SaxtonHaleBase boss)
 	if (iSpy <= 0 || !IsPlayerAlive(iClient))
 		return;
 
-	float flRadius = PAINIS_CORPSE_SPY_RADIUS + PAINIS_CORPSE_SPY_RADIUS_STACK * float(iSpy - 1);
+	float flRadius = PAINIS_CORPSE_SPY_RADIUS + PAINIS_CORPSE_SPY_RADIUS_STACK * (Painis_GetEffectStacks(iClient, TFClass_Spy) - 1.0);
 	float vecBoss[3];
 	Painis_GetEntityCenter(iClient, vecBoss);
 	int iTeam = GetClientTeam(iClient);
@@ -688,8 +692,9 @@ static void Painis_QueueExplosion(SaxtonHaleBase boss, int iTarget, const float 
 	if (GetVectorLength(vecPos) == 0.0)
 		Painis_GetEntityCenter(iTarget, vecPos);
 
-	float flDamage = PAINIS_CORPSE_SOLDIER_DAMAGE * float(iSoldier);
-	float flRadius = PAINIS_CORPSE_SOLDIER_RADIUS + PAINIS_CORPSE_SOLDIER_RADIUS_STACK * float(iSoldier - 1);
+	float flSoldier = Painis_GetEffectStacks(boss.iClient, TFClass_Soldier);
+	float flDamage = PAINIS_CORPSE_SOLDIER_DAMAGE * flSoldier;
+	float flRadius = PAINIS_CORPSE_SOLDIER_RADIUS + PAINIS_CORPSE_SOLDIER_RADIUS_STACK * (flSoldier - 1.0);
 
 	DataPack hPack = new DataPack();
 	hPack.WriteCell(GetClientUserId(boss.iClient));
@@ -779,6 +784,27 @@ static int Painis_GetStacks(int iClient, TFClassType nClass)
 	return g_iPainisCorpseStacks[iClient][view_as<int>(nClass)];
 }
 
+static float Painis_GetEffectStacks(int iClient, TFClassType nClass)
+{
+	int iStacks = Painis_GetStacks(iClient, nClass);
+	if (iStacks <= 0)
+		return 0.0;
+
+	return (float(iStacks) + PAINIS_CORPSE_FIRST_STACK) * Painis_GetPlayerScale();
+}
+
+static float Painis_GetPlayerScale()
+{
+	int iPlayers = g_iTotalAttackCount - Afk_GetCount();
+	for (int i = 0; i < sizeof(g_iPainisScalePlayers); i++)
+	{
+		if (iPlayers <= g_iPainisScalePlayers[i])
+			return g_flPainisScaleValue[i];
+	}
+
+	return 1.0;
+}
+
 static bool Painis_HasStacks(int iClient)
 {
 	for (int i = 0; i < sizeof(g_iPainisCorpseStacks[]); i++)
@@ -790,23 +816,23 @@ static bool Painis_HasStacks(int iClient)
 	return false;
 }
 
-static int Painis_GetDemoStacks(SaxtonHaleBase boss)
+static float Painis_GetDemoStacks(SaxtonHaleBase boss)
 {
-	int iStacks = Painis_GetStacks(boss.iClient, TFClass_DemoMan);
+	float flStacks = Painis_GetEffectStacks(boss.iClient, TFClass_DemoMan);
 
-	if (iStacks > PAINIS_CORPSE_DEMO_MAX_STACKS)
-		iStacks = PAINIS_CORPSE_DEMO_MAX_STACKS;
+	if (flStacks > float(PAINIS_CORPSE_DEMO_MAX_STACKS))
+		flStacks = float(PAINIS_CORPSE_DEMO_MAX_STACKS);
 
-	return iStacks;
+	return flStacks;
 }
 
 static float Painis_GetPyroPulse(int iClient)
 {
-	int iPyro = Painis_GetStacks(iClient, TFClass_Pyro);
-	if (iPyro < 1)
-		iPyro = 1;
+	float flPyro = Painis_GetEffectStacks(iClient, TFClass_Pyro);
+	if (flPyro < 1.0)
+		flPyro = 1.0;
 
-	float flPulse = PAINIS_CORPSE_PYRO_PULSE - PAINIS_CORPSE_PYRO_PULSE_STACK * float(iPyro - 1);
+	float flPulse = PAINIS_CORPSE_PYRO_PULSE - PAINIS_CORPSE_PYRO_PULSE_STACK * (flPyro - 1.0);
 	if (flPulse < PAINIS_CORPSE_PYRO_PULSE_MIN)
 		flPulse = PAINIS_CORPSE_PYRO_PULSE_MIN;
 
