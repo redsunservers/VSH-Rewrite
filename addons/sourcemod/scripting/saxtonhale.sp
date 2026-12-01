@@ -349,6 +349,7 @@ char g_sBossMusic[PLATFORM_MAX_PATH];
 int g_iHealthBarHealth;
 int g_iHealthBarMaxHealth;
 int g_iTelefragBuilder;
+int g_HelpMessage = 0;
 
 //Player data
 int g_iPlayerLastButtons[MAXPLAYERS];
@@ -1022,6 +1023,7 @@ public void OnMapStart()
 		
 		CreateTimer(60.0, Timer_WelcomeMessage);
 		CreateTimer(240.0, Timer_WelcomeMessage, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(260.0, Timer_CommandReminder, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 		
 		g_bEnabled = true;
 	}
@@ -1334,6 +1336,41 @@ public Action Timer_WelcomeMessage(Handle hTimer)
 		return Plugin_Stop;
 	
 	PrintToChatAll("%s%s Welcome to Versus Saxton Hale: Rewrite! \nType %s/vsh%s for more info.", TEXT_TAG, TEXT_COLOR, TEXT_DARK, TEXT_COLOR);
+	return Plugin_Continue;
+}
+
+public Action Timer_CommandReminder(Handle hTimer)
+{
+	if (!g_bEnabled)
+		return Plugin_Stop;
+
+	switch (g_HelpMessage)
+	{
+		case 0:
+		{
+			PrintToChatAll("%s%s Don't know the commands by memory? Don't forget to type %s/vsh%s for more info!", TEXT_TAG, TEXT_COLOR, TEXT_DARK, TEXT_COLOR);
+		}
+		case 1:
+		{
+			PrintToChatAll("%s%s Want to switch your weapon's behavior? Type %s/altweapon%s to change how your weapons function!", TEXT_TAG, TEXT_COLOR, TEXT_DARK, TEXT_COLOR);
+		}
+		case 2:
+		{
+			PrintToChatAll("%s%s You can blacklist up to two bosses by typing %s/vshblacklist%s!", TEXT_TAG, TEXT_COLOR, TEXT_DARK, TEXT_COLOR);
+		}
+		case 3:
+		{
+			PrintToChatAll("%s%s Check out duo bosses by typing %s/duopref%s!", TEXT_TAG, TEXT_COLOR, TEXT_DARK, TEXT_COLOR);
+		}
+	}
+
+	g_HelpMessage++;
+
+	if (g_HelpMessage >= 4)
+	{
+		g_HelpMessage = 0;
+	}
+	
 	return Plugin_Continue;
 }
 
@@ -1740,6 +1777,9 @@ public Action Building_OnTakeDamage(int building, int &attacker, int &inflictor,
 	if (!g_bEnabled) return Plugin_Continue;
 	if (g_iTotalRoundPlayed <= 0) return Plugin_Continue;
 	
+	if (WeaponSentry_IsImmune(building))
+		return Plugin_Handled;
+
 	SaxtonHaleBase bossAttacker = SaxtonHaleBase(attacker);
 	
 	if (0 < attacker <= MaxClients && bossAttacker.bValid)
@@ -1816,6 +1856,9 @@ public Action OnPlayerRunCmd(int iClient,int &buttons,int &impulse, float vel[3]
 
 	g_iPlayerLastButtons[iClient] = buttons;
 	Client_OnButton(iClient, buttons);
+
+	if (SaxtonHale_IsValidAttack(iClient))
+		WeaponKeys_OnPlayerRunCmd(iClient, buttons);
 
 	if (g_iPlayerLastButtons[iClient] != buttons)
 		return Plugin_Changed;

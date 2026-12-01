@@ -204,6 +204,7 @@ public void PissCakehole_OnRage(SaxtonHaleBase boss)
 		TF2_AddCondition(boss.iClient, TFCond_HalloweenSpeedBoost, 6.0);
 	else
 		TF2_AddCondition(boss.iClient, TFCond_HalloweenSpeedBoost, 10.0);
+	BaseBoss_SetRageEffectTime(boss, boss.bSuperRage ? 10.0 : 6.0);
 
 	//Add ammo to jarate
 	//I'll be honest dog I have 0 fucking clue which one of these is actually responsible for giving Jarate *the ammo*

@@ -23,6 +23,30 @@
 #define WEAPONKEYS_PASS_BOX_MARGIN	2.0
 #define WEAPONKEYS_PASS_MAX_DISTANCE	128.0
 #define WEAPONKEYS_PASS_MAX_PLAYERS	4
+#define WEAPONKEYS_CHARGE_HOLD	1.0
+#define WEAPONKEYS_CHARGE_HOLD_MIN	0.5
+#define WEAPONKEYS_CHARGE_FIRE_CMDS	10
+#define WEAPONKEYS_CHARGE_KEY_CMDS	66
+#define WEAPONKEYS_CHARGE_GRACE_MAX	0.25
+#define WEAPONKEYS_CHARGE_GRACE_CMDS	2
+#define WEAPONKEYS_CHARGE_READY_SOUND	"TFPlayer.ReCharged"
+#define WEAPONKEYS_HEAL_OVERHEAL	0.5
+#define WEAPONKEYS_HEAL_RING_TIME	1.0
+#define WEAPONKEYS_HEAL_RING_REDRAW	0.1
+#define WEAPONKEYS_HEAL_RING_WIDTH	8.0
+#define WEAPONKEYS_HEAL_RING_HEIGHT	8.0
+#define WEAPONKEYS_HEAL_MAX_RINGS	8
+#define WEAPONKEYS_ATTRIB_HEALING_FROM_MEDICS	740
+
+enum struct WeaponKeysHealBolt
+{
+	int iRef;
+	int iOwner;
+	int iTeam;
+	float flHeal;
+	float flRadius;
+	float vecPos[3];
+}
 
 static int g_iWeaponKeysCollideOffset = -1;
 static int g_iWeaponKeysCollideState;
@@ -60,9 +84,34 @@ static int g_iWeaponKeysBlastClient;
 static int g_iWeaponKeysBlastWeapon;
 static float g_flWeaponKeysFireTime[MAXPLAYERS];
 
+static int g_iWeaponKeysChargeWeapon[MAXPLAYERS];
+static float g_flWeaponKeysChargeTime[MAXPLAYERS];
+static int g_iWeaponKeysChargeKeyCmds[MAXPLAYERS];
+static bool g_bWeaponKeysChargeBlocked[MAXPLAYERS];
+static int g_iWeaponKeysChargeBlockedCmds[MAXPLAYERS];
+static float g_flWeaponKeysChargeReady[MAXPLAYERS];
+static float g_flWeaponKeysChargeWritten[MAXPLAYERS];
+static int g_iWeaponKeysChargeStartTick[MAXPLAYERS];
+static bool g_bWeaponKeysChargeTold[MAXPLAYERS];
+static int g_iWeaponKeysChargeFireCmds[MAXPLAYERS];
+static bool g_bWeaponKeysChargeFull[MAXPLAYERS];
+
+static ArrayList g_aWeaponKeysHealBolts;
+static float g_vecWeaponKeysRingPos[WEAPONKEYS_HEAL_MAX_RINGS][3];
+static float g_flWeaponKeysRingRadius[WEAPONKEYS_HEAL_MAX_RINGS];
+static float g_flWeaponKeysRingStart[WEAPONKEYS_HEAL_MAX_RINGS];
+static float g_flWeaponKeysRingNextDraw[WEAPONKEYS_HEAL_MAX_RINGS];
+
+static float g_flWeaponKeysBoltHeal[2048+1];
+static int g_iWeaponKeysBoltTeam[2048+1];
+static int g_iWeaponKeysBoltPatient;
+static bool g_bWeaponKeysBoltPatientHad;
+static float g_flWeaponKeysBoltPatientOld;
+
 void WeaponKeys_Init()
 {
 	g_aWeaponKeysProjectiles = new ArrayList();
+	g_aWeaponKeysHealBolts = new ArrayList(sizeof(WeaponKeysHealBolt));
 	
 	int iOffset = FindSendPropInfo("CTFGrenadePipebombProjectile", "m_hOriginalLauncher");
 	if (iOffset > 4)
@@ -83,7 +132,11 @@ void WeaponKeys_OnEntityCreated(int iEntity, const char[] sClassname)
 	
 	g_bWeaponKeysProjWatched[iEntity] = false;
 	g_iWeaponKeysProjBlocker[iEntity] = 0;
+	g_flWeaponKeysBoltHeal[iEntity] = 0.0;
 	
+	if (strcmp(sClassname, "tf_projectile_healing_bolt") == 0)
+		SDKHook(iEntity, SDKHook_SpawnPost, WeaponKeys_HealBoltSpawnPost);
+
 	if (strcmp(sClassname, "tf_projectile_healing_bolt") == 0 || strcmp(sClassname, "tf_projectile_grapplinghook") == 0)
 		return;
 	
@@ -105,6 +158,10 @@ void WeaponKeys_OnEntityCreated(int iEntity, const char[] sClassname)
 
 void WeaponKeys_OnGameFrame()
 {
+	WeaponKeys_HealBoltThink();
+	WeaponKeys_HealRingThink();
+	WeaponKeys_HealBoltRestore();
+
 	for (int i = g_aWeaponKeysProjectiles.Length - 1; i >= 0; i--)
 	{
 		int iEntity = EntRefToEntIndex(g_aWeaponKeysProjectiles.Get(i));
@@ -567,6 +624,9 @@ void WeaponKeys_OnPlayerRunCmdPost(int iClient)
 	bool bFired = (bSameWeapon && flFireTime > g_flWeaponKeysFireTime[iClient]);
 	g_iWeaponKeysFireWeapon[iClient] = iRef;
 	g_flWeaponKeysFireTime[iClient] = flFireTime;
+
+	if (g_iWeaponKeysChargeFireCmds[iClient] > 0)
+		WeaponKeys_ChargeShotPost(iClient, iWeapon, bFired);
 	
 	WeaponKeys_MissExplodeThink(iClient, iWeapon, bSameWeapon);
 	
@@ -763,4 +823,371 @@ static void WeaponKeys_ScaleScattergunPush(int iClient, float flScale)
 	
 	vecVelocity[2] += WEAPONKEYS_SCATTERGUN_PUSH_UP * flExtra;
 	TeleportEntity(iClient, NULL_VECTOR, NULL_VECTOR, vecVelocity);
+}
+
+void WeaponKeys_OnPlayerRunCmd(int iClient, int &iButtons)
+{
+	int iWeapon = IsPlayerAlive(iClient) ? GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon") : -1;
+	int iRef = (iWeapon > MaxClients) ? EntIndexToEntRef(iWeapon) : INVALID_ENT_REFERENCE;
+
+	g_iWeaponKeysChargeKeyCmds[iClient]--;
+	if (iRef != g_iWeaponKeysChargeWeapon[iClient] || g_iWeaponKeysChargeKeyCmds[iClient] <= 0)
+	{
+		float flTime = 0.0;
+		if (iWeapon > MaxClients && HasEntProp(iWeapon, Prop_Send, "m_iReloadMode"))
+			flTime = Config_GetWeaponKeyFloat(iClient, iWeapon, "chargeshot");
+
+		if (iRef != g_iWeaponKeysChargeWeapon[iClient] || (flTime > 0.0) != (g_flWeaponKeysChargeTime[iClient] > 0.0))
+			WeaponKeys_ChargeReset(iClient, iRef);
+
+		g_flWeaponKeysChargeTime[iClient] = flTime;
+		g_iWeaponKeysChargeKeyCmds[iClient] = WEAPONKEYS_CHARGE_KEY_CMDS;
+	}
+
+	if (g_flWeaponKeysChargeTime[iClient] <= 0.0)
+		return;
+
+	float flPlayerTime = float(GetEntProp(iClient, Prop_Send, "m_nTickBase")) * GetTickInterval();
+	float flNext = GetEntPropFloat(iWeapon, Prop_Send, "m_flNextPrimaryAttack");
+
+	if (!g_bWeaponKeysChargeBlocked[iClient] || flNext != g_flWeaponKeysChargeWritten[iClient])
+	{
+		g_flWeaponKeysChargeReady[iClient] = flNext;
+		g_bWeaponKeysChargeBlocked[iClient] = false;
+	}
+
+	if (GetEntProp(iWeapon, Prop_Send, "m_iClip1") <= 0 || GetEntProp(iWeapon, Prop_Send, "m_iReloadMode") != 0)
+	{
+		WeaponKeys_ChargeUnblock(iClient, iWeapon);
+		g_iWeaponKeysChargeStartTick[iClient] = 0;
+		g_bWeaponKeysChargeTold[iClient] = false;
+		g_iWeaponKeysChargeFireCmds[iClient] = 0;
+		g_bWeaponKeysChargeFull[iClient] = false;
+		return;
+	}
+
+	if (g_iWeaponKeysChargeFireCmds[iClient] > 0)
+	{
+		WeaponKeys_ChargeUnblock(iClient, iWeapon);
+		iButtons |= IN_ATTACK;
+		return;
+	}
+
+	bool bHeld = (iButtons & IN_ATTACK) != 0;
+
+	if (g_iWeaponKeysChargeStartTick[iClient] != 0)
+	{
+		bool bFull = (float(GetGameTickCount() - g_iWeaponKeysChargeStartTick[iClient]) * GetTickInterval() >= g_flWeaponKeysChargeTime[iClient]);
+		if (bHeld)
+		{
+			iButtons &= ~IN_ATTACK;
+			WeaponKeys_ChargeBlock(iClient, iWeapon, flPlayerTime);
+
+			if (bFull && !g_bWeaponKeysChargeTold[iClient])
+			{
+				g_bWeaponKeysChargeTold[iClient] = true;
+				EmitGameSoundToClient(iClient, WEAPONKEYS_CHARGE_READY_SOUND);
+			}
+
+			return;
+		}
+
+		g_iWeaponKeysChargeStartTick[iClient] = 0;
+		g_bWeaponKeysChargeTold[iClient] = false;
+		g_bWeaponKeysChargeFull[iClient] = bFull;
+		g_iWeaponKeysChargeFireCmds[iClient] = WEAPONKEYS_CHARGE_FIRE_CMDS;
+		WeaponKeys_ChargeUnblock(iClient, iWeapon);
+		iButtons |= IN_ATTACK;
+		return;
+	}
+
+	if (!bHeld)
+	{
+		WeaponKeys_ChargeBlock(iClient, iWeapon, flPlayerTime);
+		return;
+	}
+
+	if (!g_bWeaponKeysChargeBlocked[iClient] || g_iWeaponKeysChargeBlockedCmds[iClient] <= WeaponKeys_ChargeGraceCmds(iClient))
+	{
+		WeaponKeys_ChargeUnblock(iClient, iWeapon);
+		return;
+	}
+
+	g_iWeaponKeysChargeStartTick[iClient] = GetGameTickCount();
+	iButtons &= ~IN_ATTACK;
+	WeaponKeys_ChargeBlock(iClient, iWeapon, flPlayerTime);
+}
+
+static void WeaponKeys_ChargeBlock(int iClient, int iWeapon, float flPlayerTime)
+{
+	if (!g_bWeaponKeysChargeBlocked[iClient])
+	{
+		g_bWeaponKeysChargeBlocked[iClient] = true;
+		g_iWeaponKeysChargeBlockedCmds[iClient] = 0;
+	}
+	else
+	{
+		g_iWeaponKeysChargeBlockedCmds[iClient]++;
+		if (g_flWeaponKeysChargeWritten[iClient] >= flPlayerTime + WEAPONKEYS_CHARGE_HOLD_MIN)
+			return;
+	}
+
+	g_flWeaponKeysChargeWritten[iClient] = flPlayerTime + WEAPONKEYS_CHARGE_HOLD;
+	SetEntPropFloat(iWeapon, Prop_Send, "m_flNextPrimaryAttack", g_flWeaponKeysChargeWritten[iClient]);
+}
+
+static void WeaponKeys_ChargeUnblock(int iClient, int iWeapon)
+{
+	if (g_bWeaponKeysChargeBlocked[iClient] && GetEntPropFloat(iWeapon, Prop_Send, "m_flNextPrimaryAttack") == g_flWeaponKeysChargeWritten[iClient])
+		SetEntPropFloat(iWeapon, Prop_Send, "m_flNextPrimaryAttack", g_flWeaponKeysChargeReady[iClient]);
+
+	g_bWeaponKeysChargeBlocked[iClient] = false;
+}
+
+static void WeaponKeys_ChargeReset(int iClient, int iRef)
+{
+	int iOld = EntRefToEntIndex(g_iWeaponKeysChargeWeapon[iClient]);
+	if (iOld > MaxClients)
+		WeaponKeys_ChargeUnblock(iClient, iOld);
+
+	g_iWeaponKeysChargeWeapon[iClient] = iRef;
+	g_flWeaponKeysChargeTime[iClient] = 0.0;
+	g_bWeaponKeysChargeBlocked[iClient] = false;
+	g_iWeaponKeysChargeBlockedCmds[iClient] = 0;
+	g_iWeaponKeysChargeStartTick[iClient] = 0;
+	g_bWeaponKeysChargeTold[iClient] = false;
+	g_iWeaponKeysChargeFireCmds[iClient] = 0;
+	g_bWeaponKeysChargeFull[iClient] = false;
+}
+
+static int WeaponKeys_ChargeGraceCmds(int iClient)
+{
+	float flLatency = IsFakeClient(iClient) ? 0.0 : GetClientAvgLatency(iClient, NetFlow_Both);
+	if (flLatency > WEAPONKEYS_CHARGE_GRACE_MAX)
+		flLatency = WEAPONKEYS_CHARGE_GRACE_MAX;
+
+	return RoundToCeil(flLatency / GetTickInterval()) + WEAPONKEYS_CHARGE_GRACE_CMDS;
+}
+
+static void WeaponKeys_ChargeShotPost(int iClient, int iWeapon, bool bFired)
+{
+	if (!bFired)
+	{
+		g_iWeaponKeysChargeFireCmds[iClient]--;
+		if (g_iWeaponKeysChargeFireCmds[iClient] <= 0)
+			g_bWeaponKeysChargeFull[iClient] = false;
+
+		return;
+	}
+
+	g_iWeaponKeysChargeFireCmds[iClient] = 0;
+	g_bWeaponKeysChargeFull[iClient] = false;
+
+	char sSound[PLATFORM_MAX_PATH];
+	if (Config_GetWeaponKey(iClient, iWeapon, "chargeshotsound", sSound, sizeof(sSound)) && sSound[0] != '\0' && PrecacheScriptSound(sSound))
+		EmitGameSoundToClient(iClient, sSound);
+}
+
+int WeaponKeys_GetChargeShotPercent(int iClient)
+{
+	if (g_iWeaponKeysChargeStartTick[iClient] == 0 || g_flWeaponKeysChargeTime[iClient] <= 0.0)
+		return -1;
+
+	int iPercent = RoundToFloor(float(GetGameTickCount() - g_iWeaponKeysChargeStartTick[iClient]) * GetTickInterval() / g_flWeaponKeysChargeTime[iClient] * 100.0);
+	if (iPercent < 0)
+		return 0;
+
+	return (iPercent > 100) ? 100 : iPercent;
+}
+
+public void WeaponKeys_HealBoltSpawnPost(int iEntity)
+{
+	int iOwner = GetEntPropEnt(iEntity, Prop_Send, "m_hOwnerEntity");
+	WeaponKeys_HealBoltDirect(iEntity, iOwner);
+	
+	if (iOwner <= 0 || iOwner > MaxClients || !g_bWeaponKeysChargeFull[iOwner] || g_iWeaponKeysChargeFireCmds[iOwner] <= 0)
+		return;
+
+	int iWeapon = EntRefToEntIndex(g_iWeaponKeysChargeWeapon[iOwner]);
+	if (iWeapon <= MaxClients)
+		return;
+
+	g_bWeaponKeysChargeFull[iOwner] = false;
+
+	WeaponKeysHealBolt bolt;
+	bolt.iRef = EntIndexToEntRef(iEntity);
+	bolt.iOwner = GetClientUserId(iOwner);
+	bolt.iTeam = GetClientTeam(iOwner);
+	bolt.flHeal = Config_GetWeaponKeyFloat(iOwner, iWeapon, "chargeshotheal");
+	bolt.flRadius = Config_GetWeaponKeyFloat(iOwner, iWeapon, "chargeshotradius");
+	GetEntPropVector(iEntity, Prop_Data, "m_vecAbsOrigin", bolt.vecPos);
+	g_aWeaponKeysHealBolts.PushArray(bolt);
+}
+
+static void WeaponKeys_HealBoltDirect(int iEntity, int iOwner)
+{
+	if (iOwner <= 0 || iOwner > MaxClients || iEntity <= MaxClients || iEntity >= sizeof(g_flWeaponKeysBoltHeal))
+		return;
+	
+	int iWeapon = GetEntPropEnt(iOwner, Prop_Send, "m_hActiveWeapon");
+	if (iWeapon <= MaxClients)
+		return;
+	
+	float flScale = Config_GetWeaponKeyFloat(iOwner, iWeapon, "directheal");
+	if (flScale <= 0.0 || flScale == 1.0)
+		return;
+	
+	g_flWeaponKeysBoltHeal[iEntity] = flScale;
+	g_iWeaponKeysBoltTeam[iEntity] = GetClientTeam(iOwner);
+	SDKHook(iEntity, SDKHook_Touch, WeaponKeys_HealBoltTouch);
+	SDKHook(iEntity, SDKHook_TouchPost, WeaponKeys_HealBoltTouchPost);
+}
+
+public Action WeaponKeys_HealBoltTouch(int iEntity, int iOther)
+{
+	if (iOther <= 0 || iOther > MaxClients || iEntity <= MaxClients || iEntity >= sizeof(g_flWeaponKeysBoltHeal) || g_flWeaponKeysBoltHeal[iEntity] <= 0.0)
+		return Plugin_Continue;
+	
+	int iTeam = g_iWeaponKeysBoltTeam[iEntity];
+	if (GetEntProp(iEntity, Prop_Send, "m_iTeamNum") != iTeam || !IsClientInGame(iOther) || GetClientTeam(iOther) != iTeam)
+		return Plugin_Continue;
+	
+	WeaponKeys_HealBoltRestore();
+	
+	float flOld = 1.0;
+	Address pAttrib = TF2Attrib_GetByDefIndex(iOther, WEAPONKEYS_ATTRIB_HEALING_FROM_MEDICS);
+	g_bWeaponKeysBoltPatientHad = (pAttrib != Address_Null);
+	if (g_bWeaponKeysBoltPatientHad)
+		flOld = TF2Attrib_GetValue(pAttrib);
+	
+	g_iWeaponKeysBoltPatient = GetClientUserId(iOther);
+	g_flWeaponKeysBoltPatientOld = flOld;
+	TF2Attrib_SetByDefIndex(iOther, WEAPONKEYS_ATTRIB_HEALING_FROM_MEDICS, flOld * g_flWeaponKeysBoltHeal[iEntity]);
+	TF2Attrib_ClearCache(iOther);
+	return Plugin_Continue;
+}
+
+public void WeaponKeys_HealBoltTouchPost(int iEntity, int iOther)
+{
+	WeaponKeys_HealBoltRestore();
+}
+
+static void WeaponKeys_HealBoltRestore()
+{
+	if (g_iWeaponKeysBoltPatient == 0)
+		return;
+	
+	int iClient = GetClientOfUserId(g_iWeaponKeysBoltPatient);
+	g_iWeaponKeysBoltPatient = 0;
+	if (iClient <= 0 || !IsClientInGame(iClient))
+		return;
+	
+	if (g_bWeaponKeysBoltPatientHad)
+		TF2Attrib_SetByDefIndex(iClient, WEAPONKEYS_ATTRIB_HEALING_FROM_MEDICS, g_flWeaponKeysBoltPatientOld);
+	else
+		TF2Attrib_RemoveByDefIndex(iClient, WEAPONKEYS_ATTRIB_HEALING_FROM_MEDICS);
+	
+	TF2Attrib_ClearCache(iClient);
+}
+
+static void WeaponKeys_HealBoltThink()
+{
+	WeaponKeysHealBolt bolt;
+	for (int i = g_aWeaponKeysHealBolts.Length - 1; i >= 0; i--)
+	{
+		g_aWeaponKeysHealBolts.GetArray(i, bolt);
+
+		int iEntity = EntRefToEntIndex(bolt.iRef);
+		if (iEntity > MaxClients)
+		{
+			if (GetEntProp(iEntity, Prop_Send, "m_iTeamNum") != bolt.iTeam)
+			{
+				g_aWeaponKeysHealBolts.Erase(i);
+				continue;
+			}
+
+			GetEntPropVector(iEntity, Prop_Data, "m_vecAbsOrigin", bolt.vecPos);
+			if (GetEntityMoveType(iEntity) != MOVETYPE_NONE)
+			{
+				g_aWeaponKeysHealBolts.SetArray(i, bolt);
+				continue;
+			}
+		}
+
+		g_aWeaponKeysHealBolts.Erase(i);
+		WeaponKeys_HealExplosion(bolt);
+	}
+}
+
+static void WeaponKeys_HealExplosion(WeaponKeysHealBolt bolt)
+{
+	if (bolt.flRadius <= 0.0)
+		return;
+
+	WeaponKeys_AddHealRing(bolt.vecPos, bolt.flRadius);
+
+	int iHeal = RoundToNearest(bolt.flHeal);
+	if (iHeal <= 0)
+		return;
+
+	for (int iClient = 1; iClient <= MaxClients; iClient++)
+	{
+		if (!IsClientInGame(iClient) || !IsPlayerAlive(iClient) || GetClientTeam(iClient) != bolt.iTeam)
+			continue;
+
+		if (RageMeteor_GetBoxDistance(iClient, bolt.vecPos) > bolt.flRadius)
+			continue;
+
+		Client_AddHealth(iClient, iHeal, RoundToFloor(float(SDK_GetMaxHealth(iClient)) * WEAPONKEYS_HEAL_OVERHEAL));
+	}
+}
+
+static void WeaponKeys_AddHealRing(const float vecPos[3], float flRadius)
+{
+	float flNow = GetGameTime();
+	int iSlot = 0;
+	for (int i = 0; i < WEAPONKEYS_HEAL_MAX_RINGS; i++)
+	{
+		if (g_flWeaponKeysRingStart[i] <= 0.0 || flNow < g_flWeaponKeysRingStart[i] || flNow - g_flWeaponKeysRingStart[i] >= WEAPONKEYS_HEAL_RING_TIME)
+		{
+			iSlot = i;
+			break;
+		}
+	}
+
+	g_vecWeaponKeysRingPos[iSlot] = vecPos;
+	g_vecWeaponKeysRingPos[iSlot][2] += WEAPONKEYS_HEAL_RING_HEIGHT;
+	g_flWeaponKeysRingRadius[iSlot] = flRadius;
+	g_flWeaponKeysRingStart[iSlot] = flNow;
+	g_flWeaponKeysRingNextDraw[iSlot] = 0.0;
+	WeaponKeys_HealRingThink();
+}
+
+static void WeaponKeys_HealRingThink()
+{
+	float flNow = GetGameTime();
+	for (int i = 0; i < WEAPONKEYS_HEAL_MAX_RINGS; i++)
+	{
+		if (g_flWeaponKeysRingStart[i] <= 0.0)
+			continue;
+
+		float flAge = flNow - g_flWeaponKeysRingStart[i];
+		if (flAge < 0.0 || flAge >= WEAPONKEYS_HEAL_RING_TIME)
+		{
+			g_flWeaponKeysRingStart[i] = 0.0;
+			continue;
+		}
+
+		if (flNow < g_flWeaponKeysRingNextDraw[i])
+			continue;
+
+		g_flWeaponKeysRingNextDraw[i] = flNow + WEAPONKEYS_HEAL_RING_REDRAW;
+
+		int iColor[4];
+		iColor[1] = RoundToNearest(255.0 * (1.0 - flAge / WEAPONKEYS_HEAL_RING_TIME));
+		iColor[3] = iColor[1];
+
+		TE_SetupBeamRingPoint(g_vecWeaponKeysRingPos[i], g_flWeaponKeysRingRadius[i] * 2.0, g_flWeaponKeysRingRadius[i] * 2.0 + 1.0, g_iSpritesLaserbeam, g_iSpritesGlow, 0, 10, WEAPONKEYS_HEAL_RING_REDRAW + 0.1, WEAPONKEYS_HEAL_RING_WIDTH, 0.0, iColor, 10, 0);
+		TE_SendToAll();
+	}
 }

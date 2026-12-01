@@ -62,6 +62,7 @@ public void RageGhost_OnRage(SaxtonHaleBase boss)
 	
 	//Stun and Fly
 	float flDuration = boss.GetPropFloat("RageGhost", "Duration");
+	BaseBoss_SetRageEffectTime(boss, flDuration);
 	BaseBoss_SelfStun(iClient, flDuration, 0.0, TF_STUNFLAG_GHOSTEFFECT|TF_STUNFLAG_NOSOUNDOREFFECT, 0)
 	TF2_AddCondition(iClient, TFCond_SwimmingNoEffects, flDuration);
 	TF2_AddCondition(iClient, TFCond_ImmuneToPushback, flDuration);
@@ -272,30 +273,6 @@ public void RageGhost_OnThink(SaxtonHaleBase boss)
 				iTeleport[1] = iSpooked[iLength-1];
 				TF2_TeleportSwap(iTeleport);
 				iLength -= 2;
-			}
-			
-			//Attempt to change to a random weapon slot
-			for (int i = 0; i < iLength; i++)
-			{
-				ArrayList aWeapons = new ArrayList();
-				int iActiveWeapon = GetEntPropEnt(iSpooked[i], Prop_Send, "m_hActiveWeapon");
-				
-				//We don't want to count PDA2 due to invis watch
-				for (int iSlot = 0; iSlot <= WeaponSlot_PDADisguise; iSlot++)
-				{
-					int iWeapon = GetPlayerWeaponSlot(iSpooked[i], iSlot);
-					if (IsValidEdict(iWeapon) && iWeapon != iActiveWeapon)
-						aWeapons.Push(iWeapon);
-				}
-				
-				if (aWeapons.Length > 0)
-				{
-					//Get random weapon/slot to change
-					aWeapons.Sort(Sort_Random, Sort_Integer);
-					TF2_SwitchToWeapon(iSpooked[i], aWeapons.Get(0));
-				}
-				
-				delete aWeapons;
 			}
 		}
 	}

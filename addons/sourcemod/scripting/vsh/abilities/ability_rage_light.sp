@@ -34,6 +34,8 @@ public void LightRage_OnRage(SaxtonHaleBase boss)
 		float flDuration = boss.GetPropFloat("LightRage", "LigthRageDuration");
 		if (boss.bSuperRage)
 			flDuration *= boss.GetPropFloat("LightRage", "LightRageSuperRageMultiplier");
+		BaseBoss_SetRageEffectTime(boss, flDuration);
+
 		CreateTimer(flDuration, Timer_DestroyLight, EntIndexToEntRef(iGlow));
 	}
 }

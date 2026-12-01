@@ -44,6 +44,8 @@ public void RageAttributes_OnRage(SaxtonHaleBase boss)
 	if (boss.bSuperRage)
 		flDuration *= boss.GetPropFloat("RageAttributes", "RageAttribSuperRageMultiplier");
 	
+	BaseBoss_SetRageEffectTime(boss, flDuration);
+
 	int iSlot = boss.GetPropInt("RageAttributes", "RageAttribWeaponSlot");
 	int iWeapon = TF2_GetItemInSlot(boss.iClient, iSlot);
 	if (iWeapon != INVALID_ENT_REFERENCE)

@@ -24,6 +24,7 @@ public void BombProjectile_OnRage(SaxtonHaleBase boss)
 {
 	g_flBombProjectileNext[boss.iClient] = GetGameTime();
 	g_flBombProjectileEnd[boss.iClient] = GetGameTime() + boss.GetPropFloat("BombProjectile", "Duration");
+	BaseBoss_SetRageEffectTime(boss, boss.GetPropFloat("BombProjectile", "Duration"));
 }
 
 public void BombProjectile_OnThink(SaxtonHaleBase boss)

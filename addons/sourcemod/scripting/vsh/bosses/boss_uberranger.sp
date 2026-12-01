@@ -7,6 +7,7 @@
 #define RANGER_RAGE_KNOCKBACK_RADIUS	250.0
 #define RANGER_RAGE_KNOCKBACK_FORCE	600.0
 #define RANGER_RAGE_KNOCKBACK_UP	300.0
+#define RANGER_MINION_SPAWN_UBER	0.5
 
 static bool g_bUberRangerHasSwappedWeapons[MAXPLAYERS + 1];
 static bool g_bUberRangerChargeTold[MAXPLAYERS + 1];
@@ -337,7 +338,7 @@ public void MinionRanger_OnSpawn(SaxtonHaleBase boss)
 	strcopy(sAttribs, sizeof(sAttribs), "9 ; 0.4");
 	int iMedigun = boss.CallFunction("CreateWeapon", 211, "tf_weapon_medigun", 100, TFQual_Collectors, sAttribs);
 	if (iMedigun > MaxClients)
-		SetEntPropFloat(iMedigun, Prop_Send, "m_flChargeLevel", 1.0);
+		SetEntPropFloat(iMedigun, Prop_Send, "m_flChargeLevel", RANGER_MINION_SPAWN_UBER);
 	
 	/*
 	Medigun attribute:

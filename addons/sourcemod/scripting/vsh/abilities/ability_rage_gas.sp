@@ -23,6 +23,7 @@ public void RageGas_OnRage(SaxtonHaleBase boss)
 	float flRadius = boss.GetPropFloat("RageGas", "Radius");
 	if (boss.bSuperRage) flRadius *= 1.5;
 	if (boss.bSuperRage) flRageDuration *= 1.5;
+	BaseBoss_SetRageEffectTime(boss, flRageDuration);
 	
 	for (int iVictim = 1; iVictim <= MaxClients; iVictim++)
 	{

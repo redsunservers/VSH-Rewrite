@@ -21,6 +21,7 @@ public void Bomb_Create(SaxtonHaleBase boss)
 public void Bomb_OnRage(SaxtonHaleBase boss)
 {
 	g_flBombEndTime[boss.iClient] = GetGameTime() + boss.GetPropFloat("Bomb", "BombSpawnDuration");
+	BaseBoss_SetRageEffectTime(boss, boss.GetPropFloat("Bomb", "BombSpawnDuration"));
 	FakeClientCommand(boss.iClient, "taunt");
 	SetEntityMoveType(boss.iClient, MOVETYPE_NONE);
 	

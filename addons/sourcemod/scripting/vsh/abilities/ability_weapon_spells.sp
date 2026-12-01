@@ -353,10 +353,10 @@ public void WeaponSpells_OnButtonPress(SaxtonHaleBase boss, int button)
 				i++;
 			}
 			
-		SetEntProp(iSpellbook, Prop_Send, "m_iSelectedSpellIndex", view_as<int>(spellIndex));
-		boss.CallFunction("UpdateHudInfo", 0.0, 0.0);	//hud update on switch
-		g_bSpellArmed[boss.iClient] = false;	//selected spell changed; let OnThink re-arm cleanly
-		ClientCommand(boss.iClient, "playgamesound %s", SPELL_CYCLE_SOUND);	//vaccinator sound, because it feels nice. clientside
+			SetEntProp(iSpellbook, Prop_Send, "m_iSelectedSpellIndex", view_as<int>(spellIndex));
+			boss.CallFunction("UpdateHudInfo", 0.0, 0.0);	//hud update on switch
+			g_bSpellArmed[boss.iClient] = false;	//selected spell changed; let OnThink re-arm cleanly
+			ClientCommand(boss.iClient, "playgamesound %s", SPELL_CYCLE_SOUND);	//vaccinator sound, because it feels nice. clientside
 		}
 	}
 	else if (button == IN_ATTACK2) //self explanatory, reuse method on attack2
