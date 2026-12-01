@@ -9,8 +9,8 @@ static bool g_bSentryShieldFailed;
 
 public void WeaponSentry_Create(SaxtonHaleBase boss)
 {
-	boss.SetPropFloat("WeaponSentry", "SpawnImmunity", 3.0);
-	boss.SetPropFloat("WeaponSentry", "SpawnImmunitySuper", 6.0);
+	boss.SetPropFloat("WeaponSentry", "SpawnImmunity", 1.5);
+	boss.SetPropFloat("WeaponSentry", "SpawnImmunitySuper", 2.5);
 }
 
 public void WeaponSentry_OnSpawn(SaxtonHaleBase boss)
