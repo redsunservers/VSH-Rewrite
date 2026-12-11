@@ -725,6 +725,8 @@ native int SaxtonHale_GetDamage(int iClient);
  */
 native int SaxtonHale_GetAssistDamage(int iClient);
 
+native int SaxtonHale_GetQueuePoints(int iClient);
+
 /**
  * Set whoever client all preferences
  *
@@ -995,6 +997,7 @@ public __pl_saxtonhale_SetNTVOptional()
 	MarkNativeAsOptional("SaxtonHale_GetMainClass");
 	MarkNativeAsOptional("SaxtonHale_GetDamage");
 	MarkNativeAsOptional("SaxtonHale_GetAssistDamage");
+	MarkNativeAsOptional("SaxtonHale_GetQueuePoints");
 	MarkNativeAsOptional("SaxtonHale_SetPreferences");
 	MarkNativeAsOptional("SaxtonHale_SetQueue");
 	MarkNativeAsOptional("SaxtonHale_SetAdmin");

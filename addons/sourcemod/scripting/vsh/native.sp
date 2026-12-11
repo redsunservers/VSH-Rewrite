@@ -21,6 +21,7 @@ void Native_AskLoad()
 	CreateNative("SaxtonHale_GetMainClass", Native_GetMainClass);
 	CreateNative("SaxtonHale_GetDamage", Native_GetDamage);
 	CreateNative("SaxtonHale_GetAssistDamage", Native_GetAssistDamage);
+	CreateNative("SaxtonHale_GetQueuePoints", Native_GetQueuePoints);
 	CreateNative("SaxtonHale_SetPreferences", Native_SetPreferences);
 	CreateNative("SaxtonHale_SetQueue", Native_SetQueue);
 	CreateNative("SaxtonHale_SetAdmin", Native_SetAdmin);
@@ -268,6 +269,18 @@ public any Native_GetAssistDamage(Handle hPlugin, int iNumParams)
 		ThrowNativeError(SP_ERROR_NATIVE, "Client %d is not in game", iClient);
 	
 	return g_iPlayerAssistDamage[iClient];
+}
+
+//int SaxtonHale_GetQueuePoints(int iClient);
+public any Native_GetQueuePoints(Handle hPlugin, int iNumParams)
+{
+	int iClient = GetNativeCell(1);
+	if (iClient <= 0 || iClient > MaxClients)
+		ThrowNativeError(SP_ERROR_NATIVE, "Client index %d is invalid", iClient);
+	if (!IsClientInGame(iClient))
+		ThrowNativeError(SP_ERROR_NATIVE, "Client %d is not in game", iClient);
+	
+	return Queue_PlayerGetPoints(iClient);
 }
 
 //void SaxtonHale_SetPreferences(int iClient, int iPreferences);
